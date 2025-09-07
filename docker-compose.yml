@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: media_creator_db
+    environment:
+      POSTGRES_USER: media_creator
+      POSTGRES_PASSWORD: media_creator_pass
+      POSTGRES_DB: media_creator
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - media_creator_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: media_creator_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - media_creator_network
+    command: redis-server --appendonly yes
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: media_creator_backend
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://media_creator:media_creator_pass@postgres:5432/media_creator
+      REDIS_URL: redis://redis:6379
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - media_creator_network
+    command: npm run start:dev
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: media_creator_frontend
+    environment:
+      VITE_API_URL: http://localhost:3000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - media_creator_network
+    command: npm run dev
+
+  minio:
+    image: minio/minio:latest
+    container_name: media_creator_storage
+    environment:
+      MINIO_ROOT_USER: minio_admin
+      MINIO_ROOT_PASSWORD: minio_password
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - media_creator_network
+    command: server /data --console-address ":9001"
+
+  bull-board:
+    image: deadly0/bull-board:latest
+    container_name: media_creator_bull_board
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+    ports:
+      - "3001:3000"
+    depends_on:
+      - redis
+    networks:
+      - media_creator_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  media_creator_network:
+    driver: bridge
